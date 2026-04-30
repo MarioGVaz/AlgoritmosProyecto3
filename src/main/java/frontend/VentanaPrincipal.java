@@ -59,7 +59,7 @@ public class VentanaPrincipal extends JFrame {
     private JComboBox<Ciudad> comboCiudad;
     /** Selector de ciudad destino (usado solo en Dijkstra). */
     private JComboBox<Ciudad> comboCiudadDestino;
-    private JLabel lblCiudadDestino;
+
 
 
     /**
@@ -162,7 +162,7 @@ public class VentanaPrincipal extends JFrame {
         setVisible(true);
         SwingUtilities.invokeLater(() ->
                 ((JSplitPane) getContentPane().getComponent(0))
-                        .setDividerLocation((int)(getWidth() * 0.70)));
+                        .setDividerLocation((int)(getWidth() * 0.63)));
     }
 
     //  Construcción de la UI
@@ -308,7 +308,7 @@ public class VentanaPrincipal extends JFrame {
 
         JSplitPane split = new JSplitPane(
                 JSplitPane.HORIZONTAL_SPLIT, panelIzquierdo, panelDerecho);
-        split.setResizeWeight(0.70);
+        split.setResizeWeight(0.63);
         split.setDividerSize(5);
         split.setEnabled(true);
         add(split, BorderLayout.CENTER);
@@ -636,18 +636,14 @@ public class VentanaPrincipal extends JFrame {
     }
 
     /**
-     * Ejecuta Dijkstra, calcula el camino mas corto de origen a destino
-     * y lo anima arista por arista sobre el panel. El recorrido interno
-     * del algoritmo no se refleja visualmente. Respeta pausa y detencion.
+     * Ejecuta Dijkstra y anima tanto el recorrido interno del algoritmo
+     * como el camino más corto final. Respeta pausa y detención.
      */
     private void animarDijkstra() {
         Ciudad origen  = (Ciudad) comboCiudad.getSelectedItem();
         Ciudad destino = (Ciudad) comboCiudadDestino.getSelectedItem();
 
-        if (origen == null || destino == null) {
-            setEjecutando(false);
-            return;
-        }
+        if (origen == null || destino == null) { setEjecutando(false); return; }
 
         if (origen.id == destino.id) {
             agregarLog("⚠ No puedes seleccionar la misma ciudad como origen y destino.\n");
@@ -659,68 +655,128 @@ public class VentanaPrincipal extends JFrame {
         Dijkstra.Resultado resultado = dijkstra.ejecutar(
                 new Dijkstra.Entrada(grafo, origen.id));
 
-        // Reconstruir el camino antes de animar
-        List<Ciudad> camino = Dijkstra.reconstruirCamino(resultado, grafo, destino.id);
+        int[] dist   = resultado.distancias();
+        int[] previo = resultado.previo();
 
-        if (camino.isEmpty()) {
-            agregarLog("⚠ No existe ruta entre " + origen.nombre + " y " + destino.nombre + "\n");
-            setEjecutando(false);
-            return;
-        }
-
-        // Construir la lista de aristas del camino
-        int[] dist = resultado.distancias();
-        List<Arista> aristasCamino = new ArrayList<>();
-        for (int i = 1; i < camino.size(); i++) {
-            Ciudad prev = camino.get(i - 1);
-            Ciudad act  = camino.get(i);
-            aristasCamino.add(new Arista(prev, act,
-                    dist[act.id] - dist[prev.id]));
-        }
+        // Ordenar nodos por distancia para animarlos de menor a mayor
+        // (así se refleja visualmente cómo Dijkstra expande desde el origen)
+        List<Integer> ordenVisita = new ArrayList<>();
+        for (int i = 0; i < grafo.size(); i++)
+            if (i != origen.id) ordenVisita.add(i);
+        ordenVisita.sort(Comparator.comparingInt(i -> dist[i]));
 
         agregarLog("=== Dijkstra desde: " + origen.nombre + " ===\n");
-        agregarLog("\n=== Camino más corto hacia " + destino.nombre + " ===\n");
-        for (Ciudad c : camino) {
-            agregarLog(" → " + c.nombre);
-        }
-        agregarLog("\nDistancia total: " + dist[destino.id] + " km\n");
+        agregarLog(String.format("%-25s %s%n", "Ciudad", "Distancia desde origen"));
+        agregarLog("─".repeat(45) + "\n");
 
         new Thread(() -> {
-            List<Arista> procesadas = new ArrayList<>();
-            Set<Integer> visitados  = new LinkedHashSet<>();
+            List<Arista> arbolParcial = new ArrayList<>();
+            Set<Integer> visitados    = new LinkedHashSet<>();
             visitados.add(origen.id);
 
-            // Animar arista por arista del camino final
+            // ── Fase 1: animar el recorrido interno nodo a nodo ──
+            for (int i = 0; i < ordenVisita.size(); i++) {
+                esperarSiPausado();
+                if (detener) break;
+
+                int nodo = ordenVisita.get(i);
+                visitados.add(nodo);
+
+                // Agregar arista al árbol parcial si tiene previo
+                if (previo[nodo] != -1) {
+                    arbolParcial.add(new Arista(
+                            grafo.getCiudad(previo[nodo]),
+                            grafo.getCiudad(nodo),
+                            dist[nodo] - dist[previo[nodo]]
+                    ));
+                }
+
+                String distStr = dist[nodo] == Integer.MAX_VALUE
+                        ? "∞" : dist[nodo] + " km";
+                agregarLog(String.format("Paso %2d | %s%nDistancia: %s%n%n",
+                        i + 1, grafo.getCiudad(nodo).nombre, distStr));
+
+                final int          nId   = nodo;
+                final Set<Integer> vis   = new LinkedHashSet<>(visitados);
+                final List<Arista> arbol = new ArrayList<>(arbolParcial);
+                // Arista actual: la que conecta previo → nodo
+                final Arista aristaActual = (previo[nodo] != -1)
+                        ? new Arista(grafo.getCiudad(previo[nodo]),
+                        grafo.getCiudad(nodo),
+                        dist[nodo] - dist[previo[nodo]])
+                        : null;
+
+                SwingUtilities.invokeLater(() ->
+                        panelGrafo.actualizarPaso(nId, vis, new HashSet<>(), arbol, aristaActual));
+
+                sleep(600);
+
+                // Detener la fase de exploración al llegar al destino
+                if (nodo == destino.id) break;
+            }
+
+            if (detener) {
+                SwingUtilities.invokeLater(() -> {
+                    agregarLog("\n⏹ Ejecución detenida.");
+                    setEjecutando(false);
+                });
+                return;
+            }
+
+            // ── Fase 2: resaltar el camino más corto arista por arista ──
+            List<Ciudad> camino = Dijkstra.reconstruirCamino(resultado, grafo, destino.id);
+
+            if (camino.isEmpty()) {
+                SwingUtilities.invokeLater(() -> {
+                    agregarLog("⚠ No existe ruta entre " + origen.nombre
+                            + " y " + destino.nombre + "\n");
+                    setEjecutando(false);
+                });
+                return;
+            }
+
+            // Construir aristas del camino final
+            List<Arista> aristasCamino = new ArrayList<>();
+            for (int i = 1; i < camino.size(); i++) {
+                Ciudad prev = camino.get(i - 1);
+                Ciudad act  = camino.get(i);
+                aristasCamino.add(new Arista(prev, act,
+                        dist[act.id] - dist[prev.id]));
+            }
+
+            // Log del camino
+            SwingUtilities.invokeLater(() -> {
+                agregarLog("\n Camino más corto hacia " + destino.nombre + "\n");
+                for (Ciudad c : camino)
+                    agregarLog(" → " + c.nombre + "\n");
+                agregarLog("\nDistancia total: " + dist[destino.id] + " km\n");
+            });
+
+            // Animar el camino final arista por arista encima del recorrido
+            List<Arista> caminoParcial = new ArrayList<>();
             for (int i = 0; i < aristasCamino.size(); i++) {
                 esperarSiPausado();
                 if (detener) break;
 
-                Arista aristaActual = aristasCamino.get(i);
-                visitados.add(aristaActual.destino.id);
+                caminoParcial.add(aristasCamino.get(i));
+                final List<Arista> cp = new ArrayList<>(caminoParcial);
+                SwingUtilities.invokeLater(() -> panelGrafo.resaltar(cp, origen.id));
 
-                final List<Arista> proc   = new ArrayList<>(procesadas);
-                final Set<Integer> vis    = new LinkedHashSet<>(visitados);
-                final Arista       actual = aristaActual;
-
-                SwingUtilities.invokeLater(() ->
-                        panelGrafo.actualizarPaso(actual.destino.id, vis, new HashSet<>(), proc, actual));
-
-                sleep(700);
-                procesadas.add(aristaActual);
+                sleep(500);
             }
 
             SwingUtilities.invokeLater(() -> {
                 if (!detener) {
+                    // Mostrar camino completo final
                     panelGrafo.resaltar(aristasCamino, origen.id);
+                    agregarLog("\n✔ Dijkstra completado desde: " + origen.nombre + "\n");
+                } else {
+                    agregarLog("\n⏹ Ejecución detenida.");
                 }
-                agregarLog(detener
-                        ? "\n⏹ Ejecución detenida."
-                        : "\n✔ Dijkstra completado desde: " + origen.nombre + "\n");
                 setEjecutando(false);
             });
         }).start();
     }
-
 
     //  Utilidades
 
