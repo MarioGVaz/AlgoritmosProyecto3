@@ -20,35 +20,57 @@ import java.util.*;
 import java.util.List;
 
 /**
- * Ventana principal de la aplicación (JFrame).
- * Orquesta la interacción entre el panel del mapa, los controles de selección 
- * de algoritmos y el panel de información/consola de ejecución.
+ * Ventana principal de la aplicación de visualización de grafos.
+ * Permite seleccionar y animar los algoritmos BFS, DFS, Kruskal y Dijkstra
+ * sobre el grafo de municipios de San Luis Potosí. Gestiona el estado de
+ * ejecución (iniciando, pausando, reanudando y deteniendo) y actualiza
+ * el panel gráfico y el área de log en tiempo real.
  */
 public class VentanaPrincipal extends JFrame {
 
     // Modelo
-    private final Grafo grafo = new Grafo(new CargadorSLP());
+
+    private final Grafo      grafo      = new Grafo(new CargadorSLP());
+    /** Panel Swing que dibuja el grafo y sus animaciones. */
     private final PanelGrafo panelGrafo = new PanelGrafo(grafo);
 
-    // Estado
-    private int algoritmoActual = 0;
-    private volatile boolean ejecutando = false;
-    private volatile boolean detener = false;
-    private volatile boolean pausado = false;
 
-    // Componentes
-    private JTextArea areaDescripcion;
-    private JTextArea areaEjecucion;
-    private JButton btnBfs, btnDfs, btnKruskal, btnDijkstra;
-    private JButton btnEjecutar, btnDetener, btnReanudar;
+    /** Índice del algoritmo actualmente seleccionado (0=BFS, 1=DFS, 2=Kruskal, 3=Dijkstra). */
+
+    // Estado
+    private int              algoritmoActual = 0;
+    /** true mientras hay un hilo de animación en ejecución. */
+    private volatile boolean ejecutando      = false;
+    /** Señal para que el hilo de animación se detenga. */
+    private volatile boolean detener         = false;
+    /** true cuando la ejecución ha sido pausada por el usuario. */
+    private volatile boolean pausado         = false;
+
+    // ── Componentes ──
+    /** Área de texto que muestra la descripción y complejidad del algoritmo seleccionado. */
+    private JTextArea         areaDescripcion;
+    /** Área de texto que muestra el log de ejecución paso a paso. */
+    private JTextArea         areaEjecucion;
+    /** Botones de selección de algoritmo. */
+    private JButton           btnBfs, btnDfs, btnKruskal, btnDijkstra;
+    /** Botones de control de ejecución. */
+    private JButton           btnEjecutar, btnDetener, btnReanudar;
+    /** Selector de ciudad semilla (origen). */
     private JComboBox<Ciudad> comboCiudad;
+    /** Selector de ciudad destino (usado solo en Dijkstra). */
     private JComboBox<Ciudad> comboCiudadDestino;
     private JLabel lblCiudadDestino;
 
+
+    /**
+     * Textos descriptivos de cada algoritmo, indexados igual que algoritmoActual.
+     * Índices: 0=BFS, 1=DFS, 2=Kruskal, 3=Dijkstra.
+     */
+
     // Descripciones
     private static final String[] DESCRIPCIONES = {
-        // BFS
-        """
+            // BFS
+            """
         BFS — Recorrido por Anchura (Breadth-First Search)
 
         Complejidad temporal: O(V + E)
@@ -65,8 +87,8 @@ public class VentanaPrincipal extends JFrame {
 
         Selecciona una ciudad semilla y presiona Ejecutar.
         """,
-        // DFS
-        """
+            // DFS
+            """
         DFS — Recorrido por Profundidad (Depth-First Search)
 
         Complejidad temporal: O(V + E)
@@ -83,8 +105,8 @@ public class VentanaPrincipal extends JFrame {
 
         Selecciona una ciudad semilla y presiona Ejecutar.
         """,
-        // Kruskal
-        """
+            // Kruskal
+            """
         Kruskal — Árbol de Expansión Mínima (MST)
 
         Complejidad temporal: O(E log E)
@@ -101,8 +123,8 @@ public class VentanaPrincipal extends JFrame {
 
         Presiona Ejecutar para iniciar.
         """,
-        // Dijkstra
-        """
+            // Dijkstra
+            """
         Dijkstra — Rutas más cortas
 
         Complejidad temporal: O((V + E) log V)
@@ -122,6 +144,11 @@ public class VentanaPrincipal extends JFrame {
         """
     };
 
+    /**
+     * Construye y muestra la ventana principal.
+     * Inicializa el modelo, construye todos los componentes Swing,
+     * selecciona BFS como algoritmo por defecto y maximiza la ventana.
+     */
     public VentanaPrincipal() {
         super("Grafo San Luis Potosí — ITSON");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
@@ -133,12 +160,20 @@ public class VentanaPrincipal extends JFrame {
         seleccionarAlgoritmo(0);
 
         setVisible(true);
-        SwingUtilities.invokeLater(()
-                -> ((JSplitPane) getContentPane().getComponent(0))
-                        .setDividerLocation((int) (getWidth() * 0.70)));
+        SwingUtilities.invokeLater(() ->
+                ((JSplitPane) getContentPane().getComponent(0))
+                        .setDividerLocation((int)(getWidth() * 0.70)));
     }
 
     //  Construcción de la UI
+    /**
+     * Construye y ensambla todos los componentes de la interfaz gráfica.
+     * Crea el panel izquierdo (grafo + controles), el panel derecho
+     * (selector de algoritmo, descripción, log) y los une en un
+     * JSplitPane con peso 70/30.
+     */
+
+
     private void construirUI() {
 
         // ── Panel izquierdo ──
@@ -147,11 +182,11 @@ public class VentanaPrincipal extends JFrame {
         panelControlesGrafo.setBackground(Color.WHITE);
         JButton btnInfoGrafo = new JButton("Info del Grafo");
         btnInfoGrafo.addActionListener(e -> mostrarInfoGrafo());
-        JButton btnLimpiar = new JButton("Limpiar");
+        JButton btnLimpiar   = new JButton("Limpiar");
         btnLimpiar.addActionListener(e -> panelGrafo.limpiar());
         panelControlesGrafo.add(btnInfoGrafo);
         panelControlesGrafo.add(btnLimpiar);
-        panelIzquierdo.add(panelGrafo, BorderLayout.CENTER);
+        panelIzquierdo.add(panelGrafo,          BorderLayout.CENTER);
         panelIzquierdo.add(panelControlesGrafo, BorderLayout.SOUTH);
 
         // Panel derecho
@@ -165,18 +200,17 @@ public class VentanaPrincipal extends JFrame {
         lblTitulo.setFont(new Font("SansSerif", Font.BOLD, 18));
 
         JPanel panelBotones = new JPanel(new GridLayout(1, 4, 10, 0));
-        btnBfs = new JButton("BFS");
-        btnDfs = new JButton("DFS");
-        btnKruskal = new JButton("Kruskal");
+        btnBfs      = new JButton("BFS");
+        btnDfs      = new JButton("DFS");
+        btnKruskal  = new JButton("Kruskal");
         btnDijkstra = new JButton("Dijkstra");
 
-        for (JButton b : new JButton[]{btnBfs, btnDfs, btnKruskal, btnDijkstra}) {
+        for (JButton b : new JButton[]{btnBfs, btnDfs, btnKruskal, btnDijkstra})
             b.setForeground(Color.BLACK);
-        }
 
-        btnBfs.addActionListener(e -> seleccionarAlgoritmo(0));
-        btnDfs.addActionListener(e -> seleccionarAlgoritmo(1));
-        btnKruskal.addActionListener(e -> seleccionarAlgoritmo(2));
+        btnBfs.addActionListener(e      -> seleccionarAlgoritmo(0));
+        btnDfs.addActionListener(e      -> seleccionarAlgoritmo(1));
+        btnKruskal.addActionListener(e  -> seleccionarAlgoritmo(2));
         btnDijkstra.addActionListener(e -> seleccionarAlgoritmo(3));
 
         panelBotones.add(btnBfs);
@@ -184,44 +218,33 @@ public class VentanaPrincipal extends JFrame {
         panelBotones.add(btnKruskal);
         panelBotones.add(btnDijkstra);
 
-        // --- Selector de ciudades con GridBagLayout para un diseño limpio ---
-        JPanel panelAccion = new JPanel(new GridBagLayout());
-        panelAccion.setBorder(new EmptyBorder(10, 5, 10, 5));
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5); // Espaciado entre elementos
-        gbc.fill = GridBagConstraints.HORIZONTAL; // Estirar horizontalmente
+        // --- Selector de ciudades con BoxLayout para evitar ocultamiento ---
+        JPanel panelAccion = new JPanel();
+        panelAccion.setLayout(new BoxLayout(panelAccion, BoxLayout.X_AXIS));
+        panelAccion.setBorder(new EmptyBorder(5, 5, 5, 5));
 
         comboCiudad = new JComboBox<>(grafo.getCiudades().toArray(new Ciudad[0]));
         comboCiudad.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        comboCiudad.setPreferredSize(new Dimension(200, 30));
+        comboCiudad.setMaximumSize(new Dimension(200, 30));
 
         comboCiudadDestino = new JComboBox<>(grafo.getCiudades().toArray(new Ciudad[0]));
         comboCiudadDestino.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        comboCiudadDestino.setPreferredSize(new Dimension(200, 30));
+        comboCiudadDestino.setMaximumSize(new Dimension(200, 30));
 
-        // Fila 1: Etiqueta y ComboBox de Semilla
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.weightx = 0.0; // La etiqueta no se estira
-        panelAccion.add(new JLabel("Ciudad semilla:", SwingConstants.RIGHT), gbc);
+        panelAccion.add(new JLabel("Ciudad semilla:"));
+        panelAccion.add(Box.createRigidArea(new Dimension(5, 0)));
+        panelAccion.add(comboCiudad);
+        panelAccion.add(Box.createRigidArea(new Dimension(20, 0)));
+        panelAccion.add(new JLabel("Ciudad destino:"));
+        panelAccion.add(Box.createRigidArea(new Dimension(5, 0)));
+        panelAccion.add(comboCiudadDestino);
+        panelAccion.add(Box.createHorizontalGlue()); // empuja todo a la izquierda
 
-        gbc.gridx = 1;
-        gbc.gridy = 0;
-        gbc.weightx = 1.0; // El ComboBox toma el espacio sobrante
-        panelAccion.add(comboCiudad, gbc);
-
-        // Fila 2: Etiqueta y ComboBox de Destino
-        gbc.gridx = 0;
-        gbc.gridy = 1;
-        gbc.weightx = 0.0;
-        panelAccion.add(new JLabel("Ciudad destino:", SwingConstants.RIGHT), gbc);
-
-        gbc.gridx = 1;
-        gbc.gridy = 1;
-        gbc.weightx = 1.0;
-        panelAccion.add(comboCiudadDestino, gbc);
-
-        panelNorte.add(lblTitulo, BorderLayout.NORTH);
+        panelNorte.add(lblTitulo,    BorderLayout.NORTH);
         panelNorte.add(panelBotones, BorderLayout.CENTER);
-        panelNorte.add(panelAccion, BorderLayout.SOUTH);
+        panelNorte.add(panelAccion,  BorderLayout.SOUTH);
 
         // Botones Ejecutar / Detener / Reanudar
         btnEjecutar = new JButton("▶  Ejecutar");
@@ -261,7 +284,7 @@ public class VentanaPrincipal extends JFrame {
 
         JPanel panelDesc = new JPanel(new BorderLayout(0, 5));
         panelDesc.add(new JScrollPane(areaDescripcion), BorderLayout.CENTER);
-        panelDesc.add(panelBotonesEjecucion, BorderLayout.SOUTH);
+        panelDesc.add(panelBotonesEjecucion,            BorderLayout.SOUTH);
 
         TitledBorder bDesc = BorderFactory.createTitledBorder("Descripción y complejidad temporal");
         bDesc.setTitleFont(new Font("SansSerif", Font.BOLD, 12));
@@ -280,7 +303,7 @@ public class VentanaPrincipal extends JFrame {
         panelCentro.add(panelDesc);
         panelCentro.add(scrollEjec);
 
-        panelDerecho.add(panelNorte, BorderLayout.NORTH);
+        panelDerecho.add(panelNorte,  BorderLayout.NORTH);
         panelDerecho.add(panelCentro, BorderLayout.CENTER);
 
         JSplitPane split = new JSplitPane(
@@ -291,23 +314,24 @@ public class VentanaPrincipal extends JFrame {
         add(split, BorderLayout.CENTER);
     }
 
-    //  Selección de algoritmo (corregida para manejar pausa)
+
+    /**
+     * Cambia el algoritmo activo y reinicia el estado visual.
+     * Si hay una ejecución pausada, la cancela antes de cambiar.
+     * Actualiza la descripción, habilita/deshabilita los selectores
+     * de ciudad y resalta el botón del algoritmo elegido.
+     *
+     * @param indice índice del algoritmo (0=BFS, 1=DFS, 2=Kruskal, 3=Dijkstra)
+     */
     private void seleccionarAlgoritmo(int indice) {
-        if (ejecutando && !pausado) {
-            return;
-        }
+        if (ejecutando && !pausado) return;
 
         if (pausado) {
             detener = true;
             pausado = false;
-            synchronized (this) {
-                notifyAll();
-            }
+            synchronized (this) { notifyAll(); }
             // Pequeña pausa para que el hilo termine limpiamente
-            try {
-                Thread.sleep(50);
-            } catch (InterruptedException ignored) {
-            }
+            try { Thread.sleep(50); } catch (InterruptedException ignored) {}
             ejecutando = false;
             btnReanudar.setVisible(false);
             // Restaurar controles como si la ejecución hubiera terminado
@@ -345,23 +369,29 @@ public class VentanaPrincipal extends JFrame {
     }
 
     //  Control de ejecución
+
+    /**
+     * Limpia el estado previo y lanza la animación del algoritmo actualmente seleccionado.
+     */
     private void ejecutarAlgoritmoActual() {
         areaEjecucion.setText("");
         panelGrafo.limpiar();
         setEjecutando(true);
 
         switch (algoritmoActual) {
-            case 0 ->
-                animarBFS();
-            case 1 ->
-                animarDFS();
-            case 2 ->
-                animarKruskal();
-            case 3 ->
-                animarDijkstra();
+            case 0 -> animarBFS();
+            case 1 -> animarDFS();
+            case 2 -> animarKruskal();
+            case 3 -> animarDijkstra();
         }
     }
 
+    /**
+     * Activa o desactiva el modo de ejecución, ajustando el estado
+     * de todos los botones e indicadores de control.
+     *
+     * @param estado {@code true} para indicar que hay ejecución en curso
+     */
     private void setEjecutando(boolean estado) {
         ejecutando = estado;
         if (estado) {
@@ -379,6 +409,11 @@ public class VentanaPrincipal extends JFrame {
         comboCiudadDestino.setEnabled(!estado && algoritmoActual == 3);
     }
 
+    /**
+     * Pausa la animación en curso y muestra el botón de reanudar.
+     * Habilita los botones de selección de algoritmo para permitir
+     * cambiar de algoritmo mientras se está pausado.
+     */
     private void detenerEjecucion() {
         pausado = true;
         detener = true;
@@ -393,34 +428,42 @@ public class VentanaPrincipal extends JFrame {
         comboCiudadDestino.setEnabled(algoritmoActual == 3);
     }
 
+    /**
+     * Reanuda una animación previamente pausada.
+     * Reinicia las banderas de control y despierta el hilo bloqueado en
+     * {@link #esperarSiPausado()}.
+     */
     private void reanudarEjecucion() {
         pausado = false;
         detener = false;
         btnReanudar.setVisible(false);
         btnDetener.setEnabled(true);
-        synchronized (this) {
-            notifyAll();
-        }
+        synchronized (this) { notifyAll(); }
     }
 
+    /**
+     * Bloquea el hilo de animación mientras la ejecución esté pausada.
+     * Se desbloquea cuando reanudarEjecucion() invoca notifyAll(),
+     * o cuando seleccionarAlgoritmo() cancela la pausa al cambiar de algoritmo.
+     */
     private void esperarSiPausado() {
         synchronized (this) {
             while (pausado) {
-                try {
-                    wait();
-                } catch (InterruptedException ignored) {
-                }
+                try { wait(); } catch (InterruptedException ignored) {}
             }
         }
     }
 
-    //  Animación BFS (con finally)
+
+    /**
+     * Ejecuta y anima BFS desde la ciudad semilla seleccionada.
+     * Corre el algoritmo completo primero y luego reproduce los pasos
+     * en un hilo secundario, actualizando el panel y el log con cada
+     * nodo visitado. Respeta las señales de pausa y detención.
+     */
     private void animarBFS() {
         Ciudad semilla = (Ciudad) comboCiudad.getSelectedItem();
-        if (semilla == null) {
-            setEjecutando(false);
-            return;
-        }
+        if (semilla == null) { setEjecutando(false); return; }
 
         BFS bfs = new BFS();
         BFS.Resultado resultado = bfs.ejecutar(new BFS.Entrada(grafo, semilla.id));
@@ -428,19 +471,17 @@ public class VentanaPrincipal extends JFrame {
 
         Thread hilo = new Thread(() -> {
             try {
-                Set<Integer> visitados = new LinkedHashSet<>();
-                Set<Integer> enCola = new LinkedHashSet<>();
+                Set<Integer> visitados  = new LinkedHashSet<>();
+                Set<Integer> enCola     = new LinkedHashSet<>();
                 List<Arista> procesadas = new ArrayList<>();
 
                 enCola.add(semilla.id);
 
                 for (int i = 0; i < resultado.orden().size(); i++) {
                     esperarSiPausado();
-                    if (detener) {
-                        break;
-                    }
+                    if (detener) break;
 
-                    Ciudad actual = resultado.orden().get(i);
+                    Ciudad actual       = resultado.orden().get(i);
                     Arista aristaActual = null;
 
                     if (i > 0 && i - 1 < resultado.arbol().size()) {
@@ -451,32 +492,29 @@ public class VentanaPrincipal extends JFrame {
                     enCola.remove(actual.id);
                     visitados.add(actual.id);
 
-                    for (Arista a : grafo.getVecinos(actual.id)) {
-                        if (!visitados.contains(a.destino.id)) {
+                    for (Arista a : grafo.getVecinos(actual.id))
+                        if (!visitados.contains(a.destino.id))
                             enCola.add(a.destino.id);
-                        }
-                    }
 
                     String msg = String.format("%2d. Visitando: %s%nEn cola: %s%n%n",
                             i + 1, actual.nombre, nombresDeIds(enCola));
                     agregarLog(msg);
 
-                    final int nId = actual.id;
-                    final Set<Integer> vis = new LinkedHashSet<>(visitados);
+                    final int          nId  = actual.id;
+                    final Set<Integer> vis  = new LinkedHashSet<>(visitados);
                     final Set<Integer> cola = new LinkedHashSet<>(enCola);
                     final List<Arista> proc = new ArrayList<>(procesadas);
-                    final Arista aF = aristaActual;
+                    final Arista       aF   = aristaActual;
 
-                    SwingUtilities.invokeLater(()
-                            -> panelGrafo.actualizarPaso(nId, vis, cola, proc, aF));
+                    SwingUtilities.invokeLater(() ->
+                            panelGrafo.actualizarPaso(nId, vis, cola, proc, aF));
 
                     sleep(700);
                 }
 
                 SwingUtilities.invokeLater(() -> {
-                    if (!detener) {
+                    if (!detener)
                         panelGrafo.finalizarAnimacion(resultado.arbol(), semilla.id);
-                    }
                     agregarLog(detener
                             ? "\n⏹ Ejecución detenida."
                             : "\n✔ BFS completado. Nodos visitados: " + resultado.orden().size());
@@ -488,13 +526,16 @@ public class VentanaPrincipal extends JFrame {
         hilo.start();
     }
 
-    //  Animación DFS (con finally)
+
+    /**
+     * Ejecuta y anima DFS desde la ciudad semilla seleccionada.
+     * Reproduce los pasos del recorrido en un hilo secundario,
+     * mostrando la profundidad alcanzada en cada paso.
+     * Respeta las señales de pausa y detención.
+     */
     private void animarDFS() {
         Ciudad semilla = (Ciudad) comboCiudad.getSelectedItem();
-        if (semilla == null) {
-            setEjecutando(false);
-            return;
-        }
+        if (semilla == null) { setEjecutando(false); return; }
 
         DFS dfs = new DFS();
         DFS.Resultado resultado = dfs.ejecutar(new DFS.Entrada(grafo, semilla.id));
@@ -502,16 +543,14 @@ public class VentanaPrincipal extends JFrame {
 
         Thread hilo = new Thread(() -> {
             try {
-                Set<Integer> visitados = new LinkedHashSet<>();
+                Set<Integer> visitados  = new LinkedHashSet<>();
                 List<Arista> procesadas = new ArrayList<>();
 
                 for (int i = 0; i < resultado.orden().size(); i++) {
                     esperarSiPausado();
-                    if (detener) {
-                        break;
-                    }
+                    if (detener) break;
 
-                    Ciudad actual = resultado.orden().get(i);
+                    Ciudad actual       = resultado.orden().get(i);
                     Arista aristaActual = null;
 
                     if (i > 0 && i - 1 < resultado.arbol().size()) {
@@ -525,21 +564,20 @@ public class VentanaPrincipal extends JFrame {
                             i + 1, actual.nombre, procesadas.size());
                     agregarLog(msg);
 
-                    final int nId = actual.id;
-                    final Set<Integer> vis = new LinkedHashSet<>(visitados);
+                    final int          nId  = actual.id;
+                    final Set<Integer> vis  = new LinkedHashSet<>(visitados);
                     final List<Arista> proc = new ArrayList<>(procesadas);
-                    final Arista aF = aristaActual;
+                    final Arista       aF   = aristaActual;
 
-                    SwingUtilities.invokeLater(()
-                            -> panelGrafo.actualizarPaso(nId, vis, new HashSet<>(), proc, aF));
+                    SwingUtilities.invokeLater(() ->
+                            panelGrafo.actualizarPaso(nId, vis, new HashSet<>(), proc, aF));
 
                     sleep(700);
                 }
 
                 SwingUtilities.invokeLater(() -> {
-                    if (!detener) {
+                    if (!detener)
                         panelGrafo.finalizarAnimacion(resultado.arbol(), semilla.id);
-                    }
                     agregarLog(detener
                             ? "\n⏹ Ejecución detenida."
                             : "\n✔ DFS completado. Nodos visitados: " + resultado.orden().size());
@@ -551,7 +589,12 @@ public class VentanaPrincipal extends JFrame {
         hilo.start();
     }
 
-    //  Animación Kruskal (con finally)
+
+    /**
+     * Ejecuta y anima el algoritmo de Kruskal para obtener el MST.
+     * No requiere ciudad semilla. Muestra cada arista añadida al árbol
+     * parcial junto con el peso acumulado. Respeta pausa y detención.
+     */
     private void animarKruskal() {
         Kruskal kruskal = new Kruskal();
         Kruskal.Resultado resultado = kruskal.ejecutar(new Kruskal.Entrada(grafo));
@@ -563,9 +606,7 @@ public class VentanaPrincipal extends JFrame {
 
                 for (int i = 0; i < resultado.aristas().size(); i++) {
                     esperarSiPausado();
-                    if (detener) {
-                        break;
-                    }
+                    if (detener) break;
 
                     Arista a = resultado.aristas().get(i);
                     mstParcial.add(a);
@@ -585,7 +626,7 @@ public class VentanaPrincipal extends JFrame {
                     agregarLog(detener
                             ? "\n⏹ Ejecución detenida."
                             : String.format("%n✔ MST completado. Peso total: %d km",
-                                    resultado.pesoTotal()));
+                            resultado.pesoTotal()));
                 });
             } finally {
                 SwingUtilities.invokeLater(() -> setEjecutando(false));
@@ -594,9 +635,13 @@ public class VentanaPrincipal extends JFrame {
         hilo.start();
     }
 
-    //  Animación Dijkstra (con finally)
+    /**
+     * Ejecuta Dijkstra, calcula el camino mas corto de origen a destino
+     * y lo anima arista por arista sobre el panel. El recorrido interno
+     * del algoritmo no se refleja visualmente. Respeta pausa y detencion.
+     */
     private void animarDijkstra() {
-        Ciudad origen = (Ciudad) comboCiudad.getSelectedItem();
+        Ciudad origen  = (Ciudad) comboCiudad.getSelectedItem();
         Ciudad destino = (Ciudad) comboCiudadDestino.getSelectedItem();
 
         if (origen == null || destino == null) {
@@ -614,103 +659,77 @@ public class VentanaPrincipal extends JFrame {
         Dijkstra.Resultado resultado = dijkstra.ejecutar(
                 new Dijkstra.Entrada(grafo, origen.id));
 
+        // Reconstruir el camino antes de animar
+        List<Ciudad> camino = Dijkstra.reconstruirCamino(resultado, grafo, destino.id);
+
+        if (camino.isEmpty()) {
+            agregarLog("⚠ No existe ruta entre " + origen.nombre + " y " + destino.nombre + "\n");
+            setEjecutando(false);
+            return;
+        }
+
+        // Construir la lista de aristas del camino
+        int[] dist = resultado.distancias();
+        List<Arista> aristasCamino = new ArrayList<>();
+        for (int i = 1; i < camino.size(); i++) {
+            Ciudad prev = camino.get(i - 1);
+            Ciudad act  = camino.get(i);
+            aristasCamino.add(new Arista(prev, act,
+                    dist[act.id] - dist[prev.id]));
+        }
+
         agregarLog("=== Dijkstra desde: " + origen.nombre + " ===\n");
-        agregarLog(String.format("%-25s %s%n", "Ciudad", "Distancia desde origen"));
-        agregarLog("─".repeat(45) + "\n");
+        agregarLog("\n=== Camino más corto hacia " + destino.nombre + " ===\n");
+        for (Ciudad c : camino) {
+            agregarLog(" → " + c.nombre);
+        }
+        agregarLog("\nDistancia total: " + dist[destino.id] + " km\n");
 
-        Thread hilo = new Thread(() -> {
-            try {
-                List<Arista> arbolParcial = new ArrayList<>();
-                int[] dist = resultado.distancias();
-                int[] previo = resultado.previo();
+        new Thread(() -> {
+            List<Arista> procesadas = new ArrayList<>();
+            Set<Integer> visitados  = new LinkedHashSet<>();
+            visitados.add(origen.id);
 
-                List<Integer> ordenVisita = new ArrayList<>();
-                for (int i = 0; i < grafo.size(); i++) {
-                    if (i != origen.id) {
-                        ordenVisita.add(i);
-                    }
-                }
-                ordenVisita.sort(Comparator.comparingInt(i -> dist[i]));
+            // Animar arista por arista del camino final
+            for (int i = 0; i < aristasCamino.size(); i++) {
+                esperarSiPausado();
+                if (detener) break;
 
-                Set<Integer> visitados = new LinkedHashSet<>();
-                visitados.add(origen.id);
+                Arista aristaActual = aristasCamino.get(i);
+                visitados.add(aristaActual.destino.id);
 
-                for (int i = 0; i < ordenVisita.size(); i++) {
-                    esperarSiPausado();
-                    if (detener) {
-                        break;
-                    }
+                final List<Arista> proc   = new ArrayList<>(procesadas);
+                final Set<Integer> vis    = new LinkedHashSet<>(visitados);
+                final Arista       actual = aristaActual;
 
-                    int nodo = ordenVisita.get(i);
-                    visitados.add(nodo);
+                SwingUtilities.invokeLater(() ->
+                        panelGrafo.actualizarPaso(actual.destino.id, vis, new HashSet<>(), proc, actual));
 
-                    if (previo[nodo] != -1) {
-                        arbolParcial.add(new Arista(
-                                grafo.getCiudad(previo[nodo]),
-                                grafo.getCiudad(nodo),
-                                dist[nodo] - dist[previo[nodo]]
-                        ));
-                    }
-
-                    String distStr = dist[nodo] == Integer.MAX_VALUE
-                            ? "∞" : dist[nodo] + " km";
-                    String msg = String.format("Paso %2d | %s%nDistancia: %s%n%n",
-                            i + 1, grafo.getCiudad(nodo).nombre, distStr);
-                    agregarLog(msg);
-
-                    final int nId = nodo;
-                    final Set<Integer> vis = new LinkedHashSet<>(visitados);
-                    final List<Arista> arbol = new ArrayList<>(arbolParcial);
-
-                    SwingUtilities.invokeLater(()
-                            -> panelGrafo.actualizarPaso(nId, vis, new HashSet<>(), arbol, null));
-
-                    sleep(700);
-
-                    if (nodo == destino.id) {
-                        break;
-                    }
-                }
-
-                // Mostrar resultados FINALES solo si NO se detuvo
-                if (!detener) {
-                    SwingUtilities.invokeLater(() -> {
-                        List<Ciudad> camino = Dijkstra.reconstruirCamino(resultado, grafo, destino.id);
-                        if (camino.isEmpty()) {
-                            agregarLog("⚠ No existe ruta entre " + origen.nombre + " y " + destino.nombre + "\n");
-                        } else {
-                            agregarLog("\n=== Camino más corto hacia " + destino.nombre + " ===\n");
-                            for (Ciudad c : camino) {
-                                agregarLog(" → " + c.nombre);
-                            }
-                            agregarLog("\nDistancia total: " + resultado.distancias()[destino.id] + " km\n");
-
-                            List<Arista> aristasCamino = new ArrayList<>();
-                            for (int i = 1; i < camino.size(); i++) {
-                                Ciudad prev = camino.get(i - 1);
-                                Ciudad act = camino.get(i);
-                                aristasCamino.add(new Arista(prev, act,
-                                        resultado.distancias()[act.id] - resultado.distancias()[prev.id]));
-                            }
-                            panelGrafo.resaltar(aristasCamino, origen.id);
-                        }
-                        agregarLog("\n✔ Dijkstra completado desde: " + origen.nombre + "\n");
-                    });
-                } else {
-                    // Si se detuvo, solo mostramos el mensaje de detención
-                    SwingUtilities.invokeLater(()
-                            -> agregarLog("\n⏹ Ejecución detenida.\n"));
-                }
-            } finally {
-                SwingUtilities.invokeLater(() -> setEjecutando(false));
+                sleep(700);
+                procesadas.add(aristaActual);
             }
-        });
-        hilo.start();
+
+            SwingUtilities.invokeLater(() -> {
+                if (!detener) {
+                    panelGrafo.resaltar(aristasCamino, origen.id);
+                }
+                agregarLog(detener
+                        ? "\n⏹ Ejecución detenida."
+                        : "\n✔ Dijkstra completado desde: " + origen.nombre + "\n");
+                setEjecutando(false);
+            });
+        }).start();
     }
 
-    // ================================================================
+
     //  Utilidades
-    // ================================================================
+
+    /**
+     * Añade texto al área de log de ejecución, siempre en el EDT.
+     * Desplaza automáticamente el scroll al final del contenido.
+     *
+     * @param texto texto a añadir al log
+     */
     private void agregarLog(String texto) {
         SwingUtilities.invokeLater(() -> {
             areaEjecucion.append(texto);
@@ -718,17 +737,22 @@ public class VentanaPrincipal extends JFrame {
         });
     }
 
+    /**
+     * Convierte un conjunto de IDs de ciudades en una cadena con sus nombres.
+     *
+     * @param ids conjunto de identificadores de ciudades
+     * @return cadena con formato [Nombre1, Nombre2, ...]
+     */
     private String nombresDeIds(Set<Integer> ids) {
         StringBuilder sb = new StringBuilder("[");
-        for (int id : ids) {
+        for (int id : ids)
             sb.append(grafo.getCiudad(id).nombre).append(", ");
-        }
-        if (sb.length() > 1) {
-            sb.setLength(sb.length() - 2);
-        }
+        if (sb.length() > 1) sb.setLength(sb.length() - 2);
         sb.append("]");
         return sb.toString();
     }
+
+
 
     //  Ventana de Información del Grafo (sin cambios, solo por completitud)
     private void mostrarInfoGrafo() {
@@ -788,10 +812,13 @@ public class VentanaPrincipal extends JFrame {
         dialog.setVisible(true);
     }
 
+    /**
+     * Pausa el hilo actual durante el número de milisegundos indicado.
+     * Las interrupciones se ignoran silenciosamente.
+     *
+     * @param ms milisegundos de espera
+     */
     private void sleep(int ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException ignored) {
-        }
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
     }
 }
